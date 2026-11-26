@@ -1038,10 +1038,14 @@ class PosSession(models.Model):
                     pos_order = move.picking_id.pos_order_id
                     if pos_order and pos_order.fiscal_position_id:
                         exp_key = pos_order.fiscal_position_id.map_account(exp_key)
-                    signed_product_qty = move.product_uom._compute_quantity(move.quantity, move.product_id.uom_id, round=False)
-                    if move._is_in():
-                        signed_product_qty *= -1
-                    amount = signed_product_qty * move._get_price_unit()
+                    if move.state not in ('draft', 'done', 'cancel') and move.location_dest_id.usage == 'customer':
+                        product_qty = move.product_uom._compute_quantity(move.product_uom_qty, move.product_id.uom_id, round=False)
+                        amount = product_qty * move.product_id.standard_price
+                    else:
+                        signed_product_qty = move.product_uom._compute_quantity(move.quantity, move.product_id.uom_id, round=False)
+                        if move._is_in():
+                            signed_product_qty *= -1
+                        amount = signed_product_qty * move._get_price_unit()
                     stock_expense[exp_key] = self._update_amounts(stock_expense[exp_key], {'amount': amount}, move.picking_id.date_done, force_company_currency=True)
                     if move._is_in():
                         stock_return[stock_key] = self._update_amounts(stock_return[stock_key], {'amount': amount}, move.picking_id.date_done, force_company_currency=True)
@@ -1423,6 +1427,9 @@ class PosSession(models.Model):
                 'name': 'Rounding line',
                 'move_id': self.move_id.id,
             }
+            # The per-order conversions can add up to the opposite sign of `amount`.
+            if amount * amount_converted < 0:
+                amount_converted = self._amount_converter(amount, self.stop_at, True)
             if float_compare(0.0, amount, precision_rounding=self.currency_id.rounding) > 0:    # loss
                 partial_args['account_id'] = self.config_id.rounding_method.loss_account_id.id
                 return self._debit_amounts(partial_args, -amount, -amount_converted)
