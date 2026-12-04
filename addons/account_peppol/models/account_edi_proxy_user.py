@@ -198,7 +198,10 @@ class Account_Edi_Proxy_ClientUser(models.Model):
             self.env.ref('account_peppol.ir_cron_peppol_get_participant_status')._trigger(at=fields.Datetime.now() + timedelta(hours=1))
 
     def _cron_peppol_webhook_keepalive(self):
-        edi_users = self.search([('company_id.account_peppol_proxy_state', 'in', ['sender', 'receiver'])])
+        edi_users = self.search([
+            ('company_id.account_peppol_proxy_state', 'in', ['sender', 'receiver']),
+            ('proxy_type', 'in', self._get_peppol_proxy_types()),
+        ])
         edi_users._peppol_reset_webhook()
 
     # -------------------------------------------------------------------------
@@ -219,7 +222,11 @@ class Account_Edi_Proxy_ClientUser(models.Model):
         if file_data['xml_tree'] is None:
             file_data['raw'] = REMOVE_EMBEDDED_DOCUMENT_BINARY_OBJECT_RE.sub(b'', file_data['raw'])
             file_data['xml_tree'] = self.env['account.move']._get_xml_tree(file_data)
-        return file_data['xml_tree'].findtext('.//{*}InvoiceTypeCode') or file_data['xml_tree'].findtext('.//{*}CreditNoteTypeCode')
+        return (
+            file_data['xml_tree'].findtext('.//{*}InvoiceTypeCode')
+            or file_data['xml_tree'].findtext('.//{*}CreditNoteTypeCode')
+            or file_data['xml_tree'].findtext('./{*}ExchangedDocument/{*}TypeCode')
+        )
 
     def _peppol_import_invoice(self, attachment, peppol_state, uuid, journal=None):
         """Save new documents in an accounting journal, when one is specified on the company.
